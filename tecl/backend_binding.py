@@ -28,8 +28,8 @@ rules -- no LLM calls, no network, no file I/O:
         - ``residual``       : no automatic route.  As a conservative
                                over-approximation this fallback routes the
                                clause to human review (the
-                               ``requires_review`` outcome); a
-                               capability-aware planner distinguishes
+                               ``requires_review`` outcome); an
+                               admissibility planner distinguishes
                                "no compatible operator" (``unknown``)
                                from policy-driven review routing.
 
@@ -38,8 +38,9 @@ rules -- no LLM calls, no network, no file I/O:
     review routing.  The language's cohort operators are specified and
     validated, but no cohort-aggregation or model-adjudication *route*
     exists here, so such a clause receives ordinary candidate routes that
-    the binder then reports as ``operator_gap``.  A planner parameterized
-    by an explicit backend capability profile sits above this layer.
+    the binder then reports as ``operator_gap``.  An admissibility planner
+    parameterized by an explicit backend capability profile sits above
+    this layer.
 
 (c) **Bind atoms to backend templates**: :func:`omop_query_for` emits an
     illustrative OMOP-CDM-style SQL template and :func:`fhir_search_for`
@@ -309,7 +310,7 @@ def atom_routes(atom: dict[str, Any]) -> list[str]:
 
     ``residual`` therefore carries two different meanings at once: the
     policy-driven review of rule 1, and rule 6's "no rule matched".  The
-    capability-aware planner of the paper separates them, marking a
+    admissibility planner of the paper separates them, marking a
     clause ``unknown`` when no operator fits and reserving review for
     policy; making that distinction here would need the backend
     capability profile that sits above this layer.  Within this layer
