@@ -421,7 +421,7 @@ The JSON is reproduced as the pipeline produced it, so a few units appear in the
 
 **How to read it.** This example shows an exception list within an exclusion criterion. c1/c2 are concomitant or previous malignancy; c3-c6 are the cancer types allowed as exceptions; c7 is the local non_computable for adequate treatment; c8/c9 express other cancer disease-free for 5 years. The logic_tree combines "has a malignancy" with "does not satisfy any exception", avoiding crudely writing the whole sentence as a single exists or a single non_computable.
 
-**Execution implication.** The `exists` clauses bind to structured presence checks, while the C-family `duration_at_least` clause needs a dated history and TECL's temporal evaluation. The H-family `non_computable` judgment is reserved for a reviewer. The exception logic keeps the computable and review-only parts in the same Criterion, so the review item is carried into evaluation rather than dropped at parse time.
+**Execution implication.** The `exists` clauses bind to structured presence checks, while the C-family `duration_at_least` clause needs a dated history and TECL's temporal evaluation. The H-family `non_computable` judgment is reserved for a reviewer. The exception logic keeps the computable and review-only parts in the same Criterion, so the review item is carried into evaluation rather than dropped at translation time.
 
 ## Example 5. N consecutive values
 
