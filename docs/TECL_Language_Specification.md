@@ -187,24 +187,25 @@ Clause evaluation results use four values:
 
 ### 2.6 Evaluation Semantics
 
-The four values partition into decided values, `true` and `false`, and undecided values, `unknown` and `requires_review`. The two undecided values are ordered by severity as `unknown < requires_review`, and the join of two undecided values is the higher-severity one. A leaf of a `logic_tree` is decided or undecided according to the value assigned to its clause.
+The four values partition into decided values, `true` and `false`, and undecided values, `unknown` and `requires_review`. A leaf of a `logic_tree` is decided or undecided according to the value assigned to its clause.
 
-Each operator is defined over the multiset of its child values, so the result does not depend on child order:
+Each operator is defined over the multiset of its child values, so the result does not depend on child order. The threshold operator `K-of-M(k; v1..vm)` reads as "at least `k` of its `m` children are `true`", with an integer threshold `1 <= k <= m`. With `t` and `f` the numbers of children whose value is `true` and `false`:
 
-- `AND(v1..vm)` is `false` if any child is `false`, `true` if all children are `true`, and otherwise the highest-severity undecided value among the undecided children.
-- `OR(v1..vm)` is dual: `true` if any child is `true`, `false` if all children are `false`, and otherwise the highest-severity undecided value among the undecided children.
-- `NOT(v)` swaps `true` and `false` and passes undecided values through unchanged.
-- An N-of-M node ("at least n of m children are true") is decided as soon as the count of `true` children reaches `n`, or as soon as too few non-`false` children remain for the count ever to reach `n`; otherwise it takes the highest-severity undecided value among the undecided children. `AND` and `OR` are the `n = m` and `n = 1` cases of this operator.
+- `K-of-M(k; v1..vm)` is `true` if `t >= k`.
+- It is `false` if `m - f < k`, so too few non-`false` children remain for the count ever to reach `k`.
+- Otherwise it is undecided. It is `requires_review` if some child is `requires_review`, and `unknown` otherwise.
 
-In each operator a value forced by the decided children is returned directly, and any otherwise-undecided result takes the higher-severity undecided value.
+`AND(v1..vm)` and `OR(v1..vm)` are the cases `k = m` and `k = 1`. `NOT(v)` swaps `true` and `false` and maps each undecided value to itself.
+
+A node is thus decided as soon as its decided children determine the result, and an undecided node is `requires_review` if some child is `requires_review`. For example, `AND(unknown, requires_review)` is `requires_review`, whereas `AND(false, requires_review)` is `false`.
 
 The criterion value is the value of its `logic_tree` under the clause assignment, and an exclusion criterion triggers when its value is `true`. The document value is the outer AND of Section 2.5 lifted into the four-valued domain: `AND` over the inclusion criterion values together with `NOT` of each exclusion criterion value. A deployment policy maps the document value to an action: `true` and `false` admit or reject, `unknown` flags missing evidence, and `requires_review` enters a review queue. The language fixes the value; the policy fixes the action.
 
-This semantics has three properties:
+This semantics has two properties, and review requirements propagate by a fixed rule:
 
-- **Classical conservativity.** When every leaf is decided, the undecided branch of every operator is unreachable, so `AND`, `OR`, `NOT`, and N-of-M reduce to ordinary Boolean logic, and the document value coincides with the two-valued `eligible(patient, D)` predicate above. Nothing changes on the cases a two-valued backend already decides.
-- **Refinement stability.** Once a criterion value is decided, later resolving its undecided leaves never overturns it. A decided outcome is either forced by already-decided clauses, which a refinement leaves untouched, or arises with every leaf decided, where classical conservativity applies. A criterion value computed once stays valid as backends gain capability.
-- **Ambiguous completion.** A decided value is reported only when the decided evidence already forces it, so the semantics never manufactures a `true` or `false` it cannot justify. Because an undecided result always takes the higher-severity undecided value, an undecided review requirement propagates as `requires_review` through every operator that its subtree leaves undecided. It drops out only when the decided children already force the subtree that contains it, as when the other branch of an `OR` is satisfied, so the review item no longer affects the outcome.
+- **Classical conservativity.** When every leaf is decided, `t + f = m` at every node, so the undecided cases are unreachable. `AND`, `OR`, and `NOT` then reduce to ordinary Boolean logic and `K-of-M` to threshold counting, and the document value coincides with the two-valued `eligible(patient, D)` predicate above. Nothing changes on the cases a two-valued backend already decides.
+- **Refinement stability.** A decided criterion value stays valid as backends gain capability, provided the added capability leaves every decided clause value unchanged. Call a leaf assignment `alpha'` a refinement of `alpha` when `alpha'` keeps the value of every leaf that `alpha` decides, so a refinement may resolve undecided leaves and keeps every decided leaf fixed. If a criterion value is decided under `alpha`, it has the same value under every refinement `alpha'`, and the same holds for the document value. In particular, every assignment of `true` or `false` to the undecided leaves gives the same decided value, so a criterion whose decided leaves do not settle it is reported as `unknown` or `requires_review`, never as a spurious `true` or `false`.
+- **Review propagation.** By the operator rule above, an undecided review requirement propagates as `requires_review` through every operator that its subtree leaves undecided. It drops out when the decided children already force a subtree that contains it, for example when the other branch of an `OR` is satisfied. The review item then no longer affects the outcome. Execution may turn `unknown` leaves into decided values as capability grows, but it cannot silently soften a review requirement that still matters to the result.
 
 `unknown` and `requires_review` MUST be distinguished. The backend binding MUST NOT silently treat `requires_review` as `false`, `true`, or an empty condition.
 
@@ -724,14 +725,16 @@ Constraints:
 
 - `AND` / `OR` have at least two child nodes.
 - `NOT` has exactly one child node.
-- The `n` of an N-of-M node must be a positive integer with `n <= len(of)`.
+- The threshold `n` of an `AT_LEAST_N_OF`, `AT_MOST_N_OF`, or `EXACTLY_N_OF` node must be a positive integer with `n <= len(of)`. For `AT_LEAST_N_OF`, `n` is the threshold `k` of Section 2.6.
 - `logic_tree` must reference all `clauses[*].id`. Orphan clauses are not allowed in TECL; a draft Clause must be removed or connected into the logic tree before the method layer generates TECL.
 
 These arity constraints are normative; a validator MUST reject a tree that violates them.
 
-Under the four-valued evaluation semantics of Section 2.6, `AT_LEAST_N_OF` is the N-of-M threshold operator defined there: it is decided as soon as the count of `true` children reaches `n` or too few non-`false` children remain, and otherwise takes the highest-severity undecided child value. `AT_MOST_N_OF` and `EXACTLY_N_OF` follow the same decide-as-soon-as-forced rule applied to the conditions `count <= n` and `count == n` respectively.
+Under the four-valued evaluation semantics of Section 2.6, `AT_LEAST_N_OF` serializes the threshold operator `K-of-M` defined there, with `n` holding the threshold `k` and `of` holding the `m` children. It is decided as soon as the count of `true` children reaches `n` or too few non-`false` children remain, and an otherwise-undecided result is `requires_review` if some child is `requires_review` and `unknown` otherwise. `AT_MOST_N_OF` and `EXACTLY_N_OF` follow the same decide-as-soon-as-forced rule applied to the conditions `count <= n` and `count == n` respectively.
 
-The core logic-tree grammar uses a single threshold operator, the at-least N-of-M operator written here as `AT_LEAST_N_OF`. `AT_MOST_N_OF` and `EXACTLY_N_OF` are derived threshold forms that the reference implementation accepts as conveniences; each reduces to a combination of `NOT` and `AT_LEAST_N_OF` (for example, "at most `n`" is `NOT` of "at least `n+1`"), so they add no expressive power over the core operator. The reduction is a semantic identity; at the boundary `n = m` its right-hand side is not itself a legal tree, since a validator rejects `n > len(of)`.
+The core logic-tree grammar uses a single threshold operator, the at-least `K-of-M` operator written here as `AT_LEAST_N_OF`. `AT_MOST_N_OF` and `EXACTLY_N_OF` are derived threshold forms that the reference implementation accepts as conveniences; each reduces to a combination of `NOT` and `AT_LEAST_N_OF` (for example, "at most `n`" is `NOT` of "at least `n+1`"), so they add no expressive power over the core operator. The reduction is a semantic identity; at the boundary `n = m` its right-hand side is not itself a legal tree, since a validator rejects `n > len(of)`.
+
+The keywords `AT_LEAST_N_OF`, `AT_MOST_N_OF`, and `EXACTLY_N_OF` and the field `n` keep their names for compatibility with existing TECL documents. Earlier material, including the translation prompts of `tecl/text2tecl.py`, calls this operator N-of-M.
 
 ### 6.1 Polarity and Sentence-internal Negation
 
@@ -1113,7 +1116,7 @@ The constraints are normative requirements on a TECL document. The reference val
 | C24 | that `related_person` carries a legal `role` | the pairing of `attribute` with `value` |
 | C27 | sugar appearing as a clause field or as an `operator.op` | sugar keys sitting inside an operator, a qualifier, or a range object |
 
-**Not machine-checked:** the `logic_tree` arity rules when a child is `null` (a `NOT` with a null child, or a null among `AND`/`OR`/N-of-M children, all pass), the requirement that `concept` be a string rather than any non-empty value, the `window_direction` enumeration, the exclusion of booleans from `IntegerRange` bounds, empty containers where a required field is expected, extra keys inside an N-of-M payload, C18 (a `@ClauseId` in a `TimeRef` must resolve — the validator checks this for `logic_tree` references under C06, but not for temporal anchors), C19 (the `ValuePredicate` form rule), the internal field constraints of `CohortDef`, and the scope judgment of C28. The closed enumerations of `Certainty`, `Severity`, `FindingPolarity`, and `Duration.unit`, the requirement that a `Quantity` carry a `unit`, the comparator enumeration outside the `compare` operator, and the closed qualifier field list are likewise unenforced, so a document can be valid to the reference validator and still violate this specification. Validity as reported by the reference validator is therefore a lower bound on conformance, not a proof of it.
+**Not machine-checked:** the `logic_tree` arity rules when a child is `null` (a `NOT` with a null child, or a null among `AND`/`OR`/threshold-node children, all pass), the requirement that `concept` be a string rather than any non-empty value, the `window_direction` enumeration, the exclusion of booleans from `IntegerRange` bounds, empty containers where a required field is expected, extra keys inside a threshold-node payload, C18 (a `@ClauseId` in a `TimeRef` must resolve — the validator checks this for `logic_tree` references under C06, but not for temporal anchors), C19 (the `ValuePredicate` form rule), the internal field constraints of `CohortDef`, and the scope judgment of C28. The closed enumerations of `Certainty`, `Severity`, `FindingPolarity`, and `Duration.unit`, the requirement that a `Quantity` carry a `unit`, the comparator enumeration outside the `compare` operator, and the closed qualifier field list are likewise unenforced, so a document can be valid to the reference validator and still violate this specification. Validity as reported by the reference validator is therefore a lower bound on conformance, not a proof of it.
 
 ---
 
@@ -1128,7 +1131,7 @@ This section writes SQL for a relational backend and ES for a text-retrieval bac
 - `cohort_mapping`: the statistical source of an E-family cohort.
 - `scale_mapping`: G-family scale, score direction, formula, and classification interpretation.
 - `text_index_mapping`: mapping from F-family evidence to a text index.
-- `review_policy`: the enforcement policy for `unknown`, `requires_review`, and human-review obligations.
+- `review_policy`: the operators reserved for a person (Section 9.1).
 
 The binding result should be classified as:
 
@@ -1144,6 +1147,21 @@ The binding result should be classified as:
 The binding MUST NOT swallow `requires_review` merely to "have a query to run".
 
 The design goal is to keep the two-way responsibility clear: a condition that could originally be expressed in SQL/ES should, after passing through TECL, still be bindable to an equivalent predicate when the external computability resources are complete; a condition that could not originally be reliably bound should, after passing through TECL, become a readable, traceable human-review obligation rather than being disguised as an empty query or a loose filter.
+
+### 9.1 Capability Profile and Admissibility Planning
+
+A capability profile describes what the backends of a deployment can do. The profile is physical, while a TECL document describes what the criterion means. A profile has four parts:
+
+- `backends` lists each backend with its engine, the operators it answers, the qualifier keys it can verify, the parameters it requires, and the values it may emit.
+- `preference` orders the backends.
+- `review_policy` reserves operators for a person. It always covers `non_computable`, and it may also reserve a subject and operator family, as for a willingness or investigator-judgment clause.
+- `world` declares how absence is read. Under an open world, absent evidence gives `unknown`.
+
+The admissibility planner takes an accepted TECL document and a capability profile and records, for every clause, which operators may answer it. An evidence action is a specific backend operator that is admissible for a clause. A clause that `review_policy` covers is routed to review. Any other clause receives its admissible evidence actions, or is marked `unknown` when no operator fits. When several actions are admissible, the planner records them all and does not choose among them by cost. The executor selects among them by the fixed order that `preference` declares.
+
+Planning attaches annotations only. The criterion polarity, the logic tree, the clause identifiers, the clause fields, and the recorded source constraints stay fixed, so a change of profile changes the plan and leaves the logical query unchanged. By refinement stability (Section 2.6), a criterion already decided stays decided under a richer profile, provided the new profile keeps every decided clause value.
+
+The reference binder in `tecl/backend_binding.py` works below this planner. It hard-codes a single profile and routes a clause that no rule matches to review, where a planner would mark it `unknown`.
 
 ---
 
@@ -1334,7 +1352,7 @@ TECL:
 
 The review UI may display this as "emphysema, confirmed by CT scan", but in TECL the evidence source still belongs to the F family.
 
-### 10.7 N-of-M and Consecutive Measurements
+### 10.7 K-of-M and Consecutive Measurements
 
 Original text:
 
@@ -1458,7 +1476,7 @@ The sugar listed in this chapter is closely related to the TECL language but is 
 | Logic AST | `{ "op": "AND", "children": [...] }` | `{ "AND": [...] }` |
 | Logic ref | `{ "clause_id": "c1" }`, `{ "ref": "c1" }`, `{ "leaf": "c1" }`, `{ "id": "c1" }`, `{ "var": "c1" }` | `"c1"` |
 | Logic wrapper | `{ "root": ... }`, `{ "type": "leaf", "ref": "c1" }`, `{ "operator": "AND", "operands": [...] }` | TECL `LogicTree` |
-| N-of-M logic | `{ "type": "at_least", "count": 2, "children": [...] }` | `AT_LEAST_N_OF` |
+| K-of-M logic | `{ "type": "at_least", "count": 2, "children": [...] }` | `AT_LEAST_N_OF` |
 | Missing simple logic | A single Clause with an empty `logic_tree` | `logic_tree: "c1"` |
 | State alias | Controlled state near-synonyms such as `present`, `current`, `measured`, `completed`, `diagnosed`, `scheduled`, per Subject. `Drug` additionally maps `stable` to `active`, since `state` cannot express stability — the stability requirement itself belongs in a D-family operator (§7.D) | A valid `state` for that Subject. An unmappable `state` is reported by the validator unless a method-layer rewrite consumes it first — which happens on `Person`, on `UnstructuredEvidence`, on a `LabResult` state used as a value, and wherever a rewrite changes the clause's Subject (a `present`/`has` `Person` clause becoming an `Observation`, a `Person` score clause becoming a `Measurement`). Each such rewrite except the `UnstructuredEvidence` state drop carries its own warning tag |
 | Comparator alias | `gte`, `lte`, `eq`, `ne`, `≥`, `≤`, `==` | `>=`, `<=`, `=`, `!=` |
@@ -1470,7 +1488,7 @@ The sugar listed in this chapter is closely related to the TECL language but is 
 | Literal value | `rhs: 18`, `rhs: "18 years"` | `Quantity` or raw review |
 | Presence alias | `present`, `is_present`, `has` (as `operator.op`) | `exists` |
 | Absence alias | `absent`, `not_present`, `not_exists`, `not_found`, `none` (as `operator.op`) | `exists`, with the clause reference wrapped in `NOT` in the logic tree. The rewrite assumes positive scope: under an enclosing `NOT` the two negations do not compose, so prefer writing `exists` with explicit logic-tree negation |
-| Logic-tree leaf text | a free-text or `{"non_computable": "..."}` leaf inside the `of` list of an N-of-M node | materialized as an `Observation` clause with `exists`; a review-only leaf does **not** survive as `non_computable`, so write it as a clause instead |
+| Logic-tree leaf text | a free-text or `{"non_computable": "..."}` leaf inside the `of` list of a threshold node | materialized as an `Observation` clause with `exists`; a review-only leaf does **not** survive as `non_computable`, so write it as a clause instead |
 | Evidence alias | `biopsy_proven`, `pathology_confirmed`, `imaging_confirmed`, `MRI_shows` | `evidence_supports` + `qualifier.source_modality` |
 | Evidence source phrase | a clause-level `confirmation_method: "CT scan"` | `qualifier.source_modality` on the clause as written; promoting the clause to the F family is **not** automatic and remains the method layer's job (§7.F) |
 | Scale/cohort phrase | a `scale` name on an operator the model already chose as `score_threshold` | the named scale is normalized; a scale or cohort phrase left in `concept` is **not** promoted to the G or E family |
