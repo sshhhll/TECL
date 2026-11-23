@@ -13,13 +13,12 @@ assigned one of FOUR truth values:
     - ``requires_review`` : the requirement, such as consent or
                             investigator judgment, is reserved by the
                             deployment policy for a human reviewer -- it
-                            is also undecided, but with higher severity
-                            than ``unknown``.
+                            is also undecided.
 
 ``true`` and ``false`` are the *decided* values; ``unknown`` and
-``requires_review`` are the *undecided* values, ordered by severity as
-``unknown < requires_review``.  The join of two undecided values is the
-higher-severity one.
+``requires_review`` are the *undecided* values.  An undecided node is
+``requires_review`` if some child is ``requires_review``, and
+``unknown`` otherwise.
 
 Evaluation semantics (see :func:`eval_logic`):
 
@@ -27,23 +26,21 @@ The tree is evaluated compositionally, one operator at a time, over the
 multiset of child values:
 
     - ``AND``  : ``false`` if any child is ``false``; ``true`` if every
-      child is ``true``; otherwise the highest-severity undecided value
-      among its undecided children.
+      child is ``true``; otherwise undecided.
     - ``OR``   : ``true`` if any child is ``true``; ``false`` if every
-      child is ``false``; otherwise the highest-severity undecided value
-      among its undecided children.
+      child is ``false``; otherwise undecided.
     - ``NOT``  : swaps ``true``/``false``; an undecided value passes
       through unchanged.
-    - ``AT_LEAST_N_OF(n; ...)`` : ``true`` as soon as ``n`` children are
-      ``true``; ``false`` as soon as too few non-``false`` children
-      remain to reach ``n``; otherwise the highest-severity undecided
-      value among its undecided children.  ``AND`` and ``OR`` are the
-      ``n = m`` and ``n = 1`` special cases.
+    - ``AT_LEAST_N_OF(n; ...)`` : the paper's K-of-M operator, with the
+      threshold k stored as ``n``.  ``true`` as soon as ``n`` children
+      are ``true``; ``false`` as soon as too few non-``false`` children
+      remain to reach ``n``; otherwise undecided.  ``AND`` and ``OR``
+      are the ``n = m`` and ``n = 1`` special cases.
     - ``AT_MOST_N_OF`` / ``EXACTLY_N_OF`` : the analogous threshold
       rules (decided as soon as the decided children force the count
-      comparison either way; otherwise the undecided join).
+      comparison either way; otherwise undecided).
 
-This gives the evaluator two conservativity properties.  First, a value
+This gives the evaluator refinement stability and review propagation.  First, a value
 forced by the decided children is returned directly, so a decided result
 never depends on an undecided leaf: resolving ``unknown`` or
 ``requires_review`` leaves later can never overturn a ``true``/``false``
@@ -58,7 +55,7 @@ With every leaf decided the semantics reduces to ordinary two-valued
 Boolean logic (classical conservativity); :func:`bool_eval` and
 :func:`completions_for` expose that classical layer.  Running this
 module as a script prints worked examples with their expected values and
-then checks the three properties, the undecided-value severity rule, and
+then checks the semantic properties, the rule for undecided values, and
 rejection of malformed input, exhaustively over every four-valued
 assignment of a small set of trees.
 
@@ -94,8 +91,7 @@ UNKNOWN = "unknown"
 REVIEW = "requires_review"
 VALUES = [TRUTH, FALSE, UNKNOWN, REVIEW]
 
-# The decided/undecided partition and the severity order over the
-# undecided values: unknown < requires_review.
+# The decided/undecided partition of the four values.
 DECIDED = {TRUTH, FALSE}
 UNDECIDED = {UNKNOWN, REVIEW}
 
@@ -111,10 +107,10 @@ _THRESHOLD = _AT_LEAST | _AT_MOST | _EXACTLY
 
 
 def join(u1: str, u2: str) -> str:
-    """Join of two undecided values: the higher-severity one.
+    """Combine two undecided values.
 
-    ``unknown < requires_review``, so the join is ``requires_review``
-    exactly when either argument is ``requires_review``.
+    The result is ``requires_review`` exactly when either argument is
+    ``requires_review``, and ``unknown`` otherwise.
     """
     return REVIEW if REVIEW in (u1, u2) else UNKNOWN
 
@@ -298,9 +294,8 @@ def eval_logic(node: Any, leaves: dict[str, str]) -> tuple[str, dict[str, Any]]:
         as the count comparison is settled either way);
       - if every child is decided, the operator returns its classical
         Boolean value;
-      - otherwise the result is undecided and takes the highest-severity
-        undecided value among the operator's undecided children
-        (``unknown < requires_review``).
+      - otherwise the result is undecided, and it is ``requires_review``
+        if some child is ``requires_review`` and ``unknown`` otherwise.
 
     Returns ``(result, summary)``.  ``summary`` reports the tree's leaf
     counts and, for trees with at most 12 undecided leaves, the Boolean
@@ -371,15 +366,14 @@ def _eval_node(node: Any, leaves: dict[str, str]) -> str:
 def _threshold_value(children: list[str], n: int, mode: str) -> str:
     """Four-valued threshold rule over a multiset of child values.
 
-    ``at_least`` is the paper-style N-of-M operator (``AND`` and ``OR``
-    are its ``n = m`` and ``n = 1`` cases): the count of ``true``
-    children must reach ``n``.  It is decided as soon as the decided
+    ``at_least`` is the paper's K-of-M operator, with the threshold k
+    stored as ``n`` (``AND`` and ``OR`` are its ``n = m`` and ``n = 1``
+    cases): the count of ``true`` children must reach ``n``.  It is decided as soon as the decided
     children force the comparison -- the ``true`` count reaches ``n``,
     or too few non-``false`` children remain to reach ``n``.  ``at_most``
     and ``exactly`` apply the same decide-as-soon-as-forced rule to
-    ``count <= n`` and ``count == n``.  Any otherwise-undecided result
-    takes the highest-severity undecided value among the undecided
-    children (``unknown < requires_review``).
+    ``count <= n`` and ``count == n``.  Any otherwise-undecided result is ``requires_review`` if some
+    child is ``requires_review``, and ``unknown`` otherwise.
     """
     n_true = sum(1 for v in children if v == TRUTH)
     undecided = [v for v in children if v in UNDECIDED]
@@ -487,13 +481,13 @@ if __name__ == "__main__":
             "AND(u=unknown, r=requires_review)",
             {"AND": ["u", "r"]},
             {"u": UNKNOWN, "r": REVIEW},
-            REVIEW,  # the join of two undecided values is the higher severity
+            REVIEW,  # requires_review if some child is requires_review
         ),
         (
             "AND(r=requires_review, u=unknown)",
             {"AND": ["r", "u"]},
             {"r": REVIEW, "u": UNKNOWN},
-            REVIEW,  # ... in either order: the join is commutative
+            REVIEW,  # ... in either order
         ),
         (
             "AT_LEAST_N_OF(2; a=true, b=true, c=unknown)",
@@ -548,12 +542,12 @@ if __name__ == "__main__":
 
     # Document lift (Definition 5): eligibility = AND of inclusion values
     # and NOT of each exclusion value.  These pin the polarity handling and
-    # the severity order, which the property check below cannot see.
+    # the rule for undecided values, which the property check below cannot see.
     documents = [
         ([("inclusion", TRUTH), ("inclusion", REVIEW), ("exclusion", FALSE)], REVIEW),
         ([("inclusion", TRUTH), ("exclusion", TRUTH)], FALSE),          # exclusion triggers
         ([("inclusion", TRUTH), ("exclusion", UNKNOWN)], UNKNOWN),      # undecided exclusion
-        ([("inclusion", UNKNOWN), ("exclusion", REVIEW)], REVIEW),      # higher severity wins
+        ([("inclusion", UNKNOWN), ("exclusion", REVIEW)], REVIEW),      # requires_review if some value is requires_review
         ([("inclusion", TRUTH)], TRUTH),
         ([], TRUTH),                                                    # vacuous
     ]
@@ -565,7 +559,7 @@ if __name__ == "__main__":
         if got != expected:
             failures.append(f"document_value({doc}): expected {expected}, got {got}")
 
-    # Property check of the three semantic properties, run exhaustively over
+    # Property check of the semantic properties (Propositions 1 and 2), run exhaustively over
     # every four-valued assignment of the trees below:
     #   classical conservativity -- with every leaf decided, the result equals
     #     the ordinary Boolean value of the tree;
