@@ -1,10 +1,10 @@
 # TECL: A Backend-Agnostic Query Language for Clinical Trial Eligibility Criteria
 
-TECL (Trial Eligibility Criteria Language) writes a clinical-trial eligibility criterion as a logical query that does not depend on the backend executing it. A criterion is written once in TECL and bound afterwards to an execute engine such as a SQL database. This repository holds the language definition and its reference implementation.
+TECL (Trial Eligibility Criteria Language) is an intermediate query representation for clinical-trial eligibility criteria. A language model translates a criterion once into a TECL document, a logical query that does not depend on the backend executing it, and the document is bound afterwards to an execution engine such as a SQL database. This repository holds the language definition and its reference implementation.
 
 ## Files
 
-- `docs/TECL_Language_Specification.md` — normative definition of the language: data model, JSON syntax, closed enumerations, conformance constraints, four-valued semantics.
+- `docs/TECL_Language_Specification.md` — normative definition of the language: data model, JSON syntax, closed enumerations, conformance constraints, four-valued semantics, capability-profile format.
 - `docs/TECL_Canonical_Examples.md` — real eligibility criteria paired with their canonical TECL.
 - `docs/Text2TECL_Method.md` — how the translation stage works: schema card, source obligations, generation and repair.
 - `tecl/tecl_core_runtime.py` — the language runtime: schema constants, deterministic canonicalizer, validator. No LLM calls; `backend_binding.py` and `four_valued_logic.py` are standalone and do not import it.
@@ -39,7 +39,7 @@ Composition is deterministic too. The demo prints worked examples with their exp
 python3 tecl/four_valued_logic.py
 ```
 
-## Validate a TECL document you wrote yourself
+## Validate a TECL document
 
 ```python
 import sys; sys.path.insert(0, "tecl")
